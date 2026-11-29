@@ -193,6 +193,15 @@ function AdminDashboardContent() {
     silverMembers: 0
   });
   const [dashboardRecentActivities, setDashboardRecentActivities] = useState<any[]>([]);
+  const [dashboardCharts, setDashboardCharts] = useState<{
+    revenueOverview?: Array<{ day: string; dateKey?: string; revenue: number }>;
+    dailyConsultations?: Array<{ day: string; dateKey?: string; consultations: number }>;
+    membershipDistribution?: Array<{ name: string; value: number; color: string }>;
+    consultationStatus?: Array<{ name: string; value: number; color: string }>;
+    doctorWorkload?: Array<{ name: string; consultations: number }>;
+    patientGrowth?: Array<{ day: string; patients: number }>;
+    revenueVsPayout?: Array<{ day: string; revenue: number; payouts: number }>;
+  } | null>(null);
   const [dashboardLoading, setDashboardLoading] = useState(false);
 
   const fetchDashboardData = async () => {
@@ -204,6 +213,7 @@ function AdminDashboardContent() {
         const data = await res.json();
         setDashboardSummary(data.summary || {});
         setDashboardRecentActivities(data.recentActivities || []);
+        setDashboardCharts(data.charts || null);
       }
     } catch (err) {
       console.error('[Dashboard Fetch Error]', err);
@@ -803,7 +813,7 @@ function AdminDashboardContent() {
 
   // ── Tab specific effects with pagination dependencies ──────────────────
   useEffect(() => {
-    if (!adminUser || adminTab !== 'dashboard') return;
+    if (!adminUser || (adminTab !== 'dashboard' && adminTab !== 'analytics')) return;
     fetchDashboardData();
   }, [adminTab, adminUser]);
 
@@ -1425,47 +1435,62 @@ function AdminDashboardContent() {
     date.setDate(date.getDate() - (29 - index));
     return formatDayKey(date);
   });
-  const revenueOverviewData = last14Days.map(day => ({
-    day: formatShortDay(day),
-    revenue: paymentTransactions
-      .filter(payment => ['success', 'paid'].includes(String(payment.status || '').toLowerCase()) && formatDayKey(new Date(payment.created_at)) === day)
-      .reduce((sum, payment) => sum + Number(payment.amount || 0), 0),
-  }));
-  const dailyConsultationsData = last14Days.map(day => ({
-    day: formatShortDay(day),
-    consultations: consultationRows.filter(c => c.booking_date === day).length,
-  }));
-  const membershipDistributionData = [
-    { name: 'Multi-Cycle Programs', value: goldMembers, color: '#00A884' },
-    { name: 'Single Cycle Starter', value: silverMembers, color: '#1A1F36' },
-    { name: 'Not Selected', value: Math.max(assessments.length - goldMembers - silverMembers, 0), color: '#D8E6DE' },
-  ];
-  const doctorWorkloadData = doctors
-    .map(doc => ({
-      name: doc.full_name || `Dr. ${String(doc.doctor_id || '').slice(0, 6)}`,
-      consultations: consultationRows.filter(c => c.doctor_id === doc.doctor_id).length,
-    }))
-    .sort((a, b) => b.consultations - a.consultations)
-    .slice(0, 8);
-  const consultationStatusData = [
-    { name: 'Pending', value: pendingConsultations, color: '#D89A3D' },
-    { name: 'Completed', value: completedConsultations, color: '#5C7A6B' },
-    { name: 'Missed', value: missedConsultations, color: '#B94D4D' },
-    { name: 'Cancelled', value: cancelledConsultations, color: '#D96A6A' },
-  ].filter(item => item.value > 0);
-  const patientGrowthData = last30Days.map(day => ({
-    day: formatShortDay(day),
-    patients: assessments.filter(patient => patient.created_at && new Date(patient.created_at).getTime() <= new Date(`${day}T23:59:59`).getTime()).length,
-  }));
-  const revenueVsPayoutData = last14Days.map(day => ({
-    day: formatShortDay(day),
-    revenue: paymentTransactions
-      .filter(payment => ['success', 'paid'].includes(String(payment.status || '').toLowerCase()) && formatDayKey(new Date(payment.created_at)) === day)
-      .reduce((sum, payment) => sum + Number(payment.amount || 0), 0),
-    payouts: transactions
-      .filter(tx => tx.created_at && tx.type === 'CONSULTATION_PAYOUT' && formatDayKey(new Date(tx.created_at)) === day)
-      .reduce((sum, tx) => sum + Number(tx.amount || 0), 0),
-  }));
+  const revenueOverviewData = (isDashboardTab && dashboardCharts?.revenueOverview)
+    ? dashboardCharts.revenueOverview
+    : last14Days.map(day => ({
+        day: formatShortDay(day),
+        revenue: paymentTransactions
+          .filter(payment => ['success', 'paid'].includes(String(payment.status || '').toLowerCase()) && formatDayKey(new Date(payment.created_at)) === day)
+          .reduce((sum, payment) => sum + Number(payment.amount || 0), 0),
+      }));
+  const dailyConsultationsData = (isDashboardTab && dashboardCharts?.dailyConsultations)
+    ? dashboardCharts.dailyConsultations
+    : last14Days.map(day => ({
+        day: formatShortDay(day),
+        consultations: consultationRows.filter(c => c.booking_date === day).length,
+      }));
+  const membershipDistributionData = (isDashboardTab && dashboardCharts?.membershipDistribution)
+    ? dashboardCharts.membershipDistribution
+    : [
+        { name: 'Multi-Cycle Programs', value: goldMembers, color: '#0D9488' },
+        { name: 'Single Cycle Starter', value: silverMembers, color: '#0F172A' },
+        { name: 'Not Selected', value: Math.max(assessments.length - goldMembers - silverMembers, 0), color: '#CBD5E1' },
+      ].filter(item => item.value > 0);
+  const doctorWorkloadData = (isDashboardTab && dashboardCharts?.doctorWorkload)
+    ? dashboardCharts.doctorWorkload
+    : doctors
+        .map(doc => ({
+          name: doc.full_name || `Dr. ${String(doc.doctor_id || '').slice(0, 6)}`,
+          consultations: consultationRows.filter(c => c.doctor_id === doc.doctor_id).length,
+        }))
+        .filter(item => item.consultations > 0)
+        .sort((a, b) => b.consultations - a.consultations)
+        .slice(0, 8);
+  const consultationStatusData = (isDashboardTab && dashboardCharts?.consultationStatus)
+    ? dashboardCharts.consultationStatus
+    : [
+        { name: 'Completed', value: completedConsultations, color: '#0D9488' },
+        { name: 'Pending / Scheduled', value: pendingConsultations, color: '#D97706' },
+        { name: 'Missed', value: missedConsultations, color: '#DC2626' },
+        { name: 'Cancelled', value: cancelledConsultations, color: '#94A3B8' },
+      ].filter(item => item.value > 0);
+  const patientGrowthData = (isDashboardTab && dashboardCharts?.patientGrowth)
+    ? dashboardCharts.patientGrowth
+    : last30Days.map(day => ({
+        day: formatShortDay(day),
+        patients: assessments.filter(patient => patient.created_at && new Date(patient.created_at).getTime() <= new Date(`${day}T23:59:59`).getTime()).length,
+      }));
+  const revenueVsPayoutData = (isDashboardTab && dashboardCharts?.revenueVsPayout)
+    ? dashboardCharts.revenueVsPayout
+    : last14Days.map(day => ({
+        day: formatShortDay(day),
+        revenue: paymentTransactions
+          .filter(payment => ['success', 'paid'].includes(String(payment.status || '').toLowerCase()) && formatDayKey(new Date(payment.created_at)) === day)
+          .reduce((sum, payment) => sum + Number(payment.amount || 0), 0),
+        payouts: transactions
+          .filter(tx => tx.created_at && tx.type === 'CONSULTATION_PAYOUT' && formatDayKey(new Date(tx.created_at)) === day)
+          .reduce((sum, tx) => sum + Number(tx.amount || 0), 0),
+      }));
   const displayTotalPatients = isDashboardTab ? dashboardSummary.totalPatients : (assessments.length || dashboardSummary.totalPatients || 0);
   const displayTotalDoctors = isDashboardTab ? dashboardSummary.totalDoctors : (doctors.length || dashboardSummary.totalDoctors || 0);
   const patientsWaiting = isDashboardTab ? (dashboardSummary.patientsWaiting || 0) : assessments.filter(patient => patient.consultation_fee_paid && !patient.booking_date).length;
@@ -4548,192 +4573,310 @@ function AdminDashboardContent() {
           >
             <div className="mb-6 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
               <div>
-                <p className="text-xs font-black uppercase tracking-[0.18em] text-[#C4622D]">8liv Operations</p>
-                <h2 className="mt-1 text-3xl font-black text-[#1A1F36] tracking-tight">Healthcare Operations Center</h2>
-                <p className="mt-1 text-sm font-semibold text-[#8896A4]">Live platform, consultation, membership, revenue, and payout health.</p>
+                <h2 className="text-2xl font-bold tracking-tight text-[#0F172A]">
+                  {adminTab === 'analytics' ? 'Platform Analytics' : 'Healthcare Operations Center'}
+                </h2>
+                <p className="mt-1 text-sm text-[#475569]">
+                  Live clinical volume, membership mix, revenue collections, and provider workload.
+                </p>
               </div>
-              <button
-                onClick={() => {
-                  if (adminTab === 'dashboard') {
-                    fetchDashboardData();
-                  } else if (adminTab === 'patients') {
-                    fetchPatients();
-                  } else if (adminTab === 'appointments' || adminTab === 'video-consultations') {
-                    fetchConnections();
-                  } else if (adminTab === 'providers') {
-                    fetchProviders();
-                  } else if (adminTab === 'provider-wallets' || adminTab === 'payments') {
-                    fetchPayoutsData();
-                  } else if (adminTab === 'memberships') {
-                    fetchPlans();
-                  } else if (adminTab === 'dietitians' || adminTab === 'nutritionists') {
-                    fetchStaffProfiles();
-                  }
-                }}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#1A1F36]/10 bg-white px-4 py-3 text-xs font-black uppercase tracking-wider text-[#1A1F36] shadow-sm hover:bg-[#F5F0EB]"
-              >
-                <RefreshCw className={`h-4 w-4 ${payoutLoading ? 'animate-spin' : ''}`} /> Refresh
-              </button>
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => router.push('/admin/coaching-sessions')}
+                  className="inline-flex items-center justify-center gap-2 rounded-[10px] border border-[#E2E8F0] bg-white px-4 py-2.5 text-xs font-semibold text-[#0F172A] shadow-2xs hover:bg-[#F8FAFC] transition-colors cursor-pointer"
+                >
+                  <Users className="h-3.5 w-3.5 text-[#0D9488]" /> Coaching Join Counts
+                </button>
+                <button
+                  onClick={() => {
+                    if (adminTab === 'dashboard' || adminTab === 'analytics') {
+                      fetchDashboardData();
+                    } else if (adminTab === 'patients') {
+                      fetchPatients();
+                    } else if (adminTab === 'appointments' || adminTab === 'video-consultations') {
+                      fetchConnections();
+                    } else if (adminTab === 'providers') {
+                      fetchProviders();
+                    } else if (adminTab === 'provider-wallets' || adminTab === 'payments') {
+                      fetchPayoutsData();
+                    } else if (adminTab === 'memberships') {
+                      fetchPlans();
+                    } else if (adminTab === 'dietitians' || adminTab === 'nutritionists') {
+                      fetchStaffProfiles();
+                    }
+                  }}
+                  className="inline-flex items-center justify-center gap-2 rounded-[10px] border border-[#E2E8F0] bg-white px-4 py-2.5 text-xs font-semibold text-[#0F172A] shadow-2xs hover:bg-[#F8FAFC] transition-colors cursor-pointer"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${dashboardLoading || payoutLoading ? 'animate-spin' : ''}`} /> Refresh
+                </button>
+              </div>
             </div>
 
-            <motion.div
-              initial="hidden"
-              animate="show"
-              variants={{
-                hidden: { opacity: 0 },
-                show: { opacity: 1, transition: { staggerChildren: 0.035 } }
-              }}
-              className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5"
-            >
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
               {kpiCards.map((card) => {
                 const Icon = card.icon;
                 return (
-                  <motion.div
+                  <div
                     key={card.label}
-                    variants={{ hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0 } }}
-                    className="rounded-[20px] border border-[#1A1F36]/8 bg-white p-5 shadow-[0_12px_32px_rgba(26,31,54,0.07)] transition-all hover:-translate-y-0.5 hover:shadow-[0_18px_40px_rgba(26,31,54,0.10)]"
+                    className="rounded-[14px] border border-[#E2E8F0] bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-colors hover:border-[#CBD5E1]"
                   >
-                    <div className="mb-4 flex items-center justify-between gap-3">
-                      <div className={`rounded-2xl p-3 ${toneClasses[card.tone]}`}>
-                        <Icon className="h-5 w-5" />
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-xs font-medium text-[#64748B]">{card.label}</p>
+                      <div className={`rounded-[10px] p-2 ${toneClasses[card.tone]}`}>
+                        <Icon className="h-4 w-4" />
                       </div>
                     </div>
-                    <p className="min-h-[34px] text-[11px] font-black uppercase tracking-widest text-[#8896A4]">{card.label}</p>
-                    <p className="mt-2 break-words text-3xl font-black text-[#1A1F36]">{card.value}</p>
-                  </motion.div>
+                    <p className="mt-3 break-words text-2xl font-bold tracking-tight text-[#0F172A] tabular-nums">{card.value}</p>
+                  </div>
                 );
               })}
-            </motion.div>
+            </div>
 
-            <div className="mt-6 grid grid-cols-1 gap-4 xl:grid-cols-2">
-              <div className="rounded-[20px] border border-[#1A1F36]/8 bg-white p-6 shadow-[0_12px_32px_rgba(26,31,54,0.07)]">
-                <h3 className="text-sm font-black uppercase tracking-widest text-[#1A1F36]">Revenue Overview</h3>
-                <div className="mt-4 h-72">
+            <div className="mt-6 grid grid-cols-1 gap-5 xl:grid-cols-2">
+              <div className="rounded-[14px] border border-[#E2E8F0] bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+                <div className="flex items-baseline justify-between gap-4">
+                  <div>
+                    <h3 className="text-sm font-semibold text-[#0F172A]">Revenue Overview</h3>
+                    <p className="text-xs text-[#64748B]">14-day collected payments (INR)</p>
+                  </div>
+                  <span className="text-lg font-bold text-[#0F172A] tabular-nums">
+                    ₹{revenueOverviewData.reduce((s, d) => s + Number(d.revenue || 0), 0).toLocaleString('en-IN')}
+                  </span>
+                </div>
+                <div className="mt-4 h-68">
                   <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={revenueOverviewData}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E8E1DA" />
-                      <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#8896A4' }} />
-                      <YAxis tick={{ fontSize: 11, fill: '#8896A4' }} />
-                      <Tooltip />
-                      <Line type="monotone" dataKey="revenue" stroke="#C4622D" strokeWidth={3} dot={false} />
-                    </LineChart>
+                    <AreaChart data={revenueOverviewData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                      <defs>
+                        <linearGradient id="revAreaFill" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#0D9488" stopOpacity={0.22} />
+                          <stop offset="95%" stopColor="#0D9488" stopOpacity={0} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" vertical={false} />
+                      <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#64748B' }} axisLine={false} tickLine={false} />
+                      <YAxis tick={{ fontSize: 11, fill: '#64748B' }} axisLine={false} tickLine={false} width={48} />
+                      <Tooltip
+                        contentStyle={{ borderRadius: 10, border: '1px solid #E2E8F0', boxShadow: '0 10px 25px -5px rgba(15,23,42,0.08)', fontSize: 12 }}
+                        formatter={(value: any) => [`₹${Number(value || 0).toLocaleString('en-IN')}`, 'Revenue']}
+                      />
+                      <Area type="monotone" dataKey="revenue" stroke="#0D9488" strokeWidth={2.5} fill="url(#revAreaFill)" dot={{ r: 2.5, fill: '#0D9488' }} activeDot={{ r: 5 }} />
+                    </AreaChart>
                   </ResponsiveContainer>
                 </div>
               </div>
 
-              <div className="rounded-[20px] border border-[#1A1F36]/8 bg-white p-6 shadow-[0_12px_32px_rgba(26,31,54,0.07)]">
-                <h3 className="text-sm font-black uppercase tracking-widest text-[#1A1F36]">Daily Consultations</h3>
-                <div className="mt-4 h-72">
+              <div className="rounded-[14px] border border-[#E2E8F0] bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+                <div className="flex items-baseline justify-between gap-4">
+                  <div>
+                    <h3 className="text-sm font-semibold text-[#0F172A]">Daily Consultations</h3>
+                    <p className="text-xs text-[#64748B]">14-day scheduled &amp; completed volume</p>
+                  </div>
+                  <span className="text-lg font-bold text-[#0F172A] tabular-nums">
+                    {dailyConsultationsData.reduce((s, d) => s + Number(d.consultations || 0), 0)} total
+                  </span>
+                </div>
+                <div className="mt-4 h-68">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={dailyConsultationsData}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E8E1DA" />
-                      <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#8896A4' }} />
-                      <YAxis tick={{ fontSize: 11, fill: '#8896A4' }} />
-                      <Tooltip />
-                      <Bar dataKey="consultations" fill="#1A1F36" radius={[8, 8, 0, 0]} />
+                    <BarChart data={dailyConsultationsData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" vertical={false} />
+                      <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#64748B' }} axisLine={false} tickLine={false} />
+                      <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#64748B' }} axisLine={false} tickLine={false} width={32} />
+                      <Tooltip
+                        contentStyle={{ borderRadius: 10, border: '1px solid #E2E8F0', boxShadow: '0 10px 25px -5px rgba(15,23,42,0.08)', fontSize: 12 }}
+                      />
+                      <Bar dataKey="consultations" name="Consultations" fill="#0F172A" radius={[6, 6, 0, 0]} maxBarSize={28} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                <div className="rounded-[20px] border border-[#1A1F36]/8 bg-white p-6 shadow-[0_12px_32px_rgba(26,31,54,0.07)]">
-                  <h3 className="text-sm font-black uppercase tracking-widest text-[#1A1F36]">Membership Distribution</h3>
-                  <div className="mt-4 h-64">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        <Pie data={membershipDistributionData} dataKey="value" nameKey="name" innerRadius={58} outerRadius={88} paddingAngle={3}>
-                          {membershipDistributionData.map(item => <Cell key={item.name} fill={item.color} />)}
-                        </Pie>
-                        <Tooltip />
-                      </PieChart>
-                    </ResponsiveContainer>
-                  </div>
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                <div className="rounded-[14px] border border-[#E2E8F0] bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+                  <h3 className="text-sm font-semibold text-[#0F172A]">Membership Distribution</h3>
+                  <p className="text-xs text-[#64748B]">Patient plan selection breakdown</p>
+                  {membershipDistributionData.length === 0 ? (
+                    <div className="mt-6 flex h-56 items-center justify-center text-xs font-medium text-[#64748B]">
+                      No membership selections recorded yet.
+                    </div>
+                  ) : (
+                    <>
+                      <div className="mt-3 h-48">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <PieChart>
+                            <Pie data={membershipDistributionData} dataKey="value" nameKey="name" innerRadius={48} outerRadius={76} paddingAngle={3}>
+                              {membershipDistributionData.map(item => <Cell key={item.name} fill={item.color} />)}
+                            </Pie>
+                            <Tooltip contentStyle={{ borderRadius: 10, border: '1px solid #E2E8F0', fontSize: 12 }} />
+                          </PieChart>
+                        </ResponsiveContainer>
+                      </div>
+                      <div className="mt-2 space-y-1.5 border-t border-[#F1F5F9] pt-3">
+                        {membershipDistributionData.map(item => (
+                          <div key={item.name} className="flex items-center justify-between text-xs">
+                            <span className="flex items-center gap-2 text-[#475569] font-medium">
+                              <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
+                              {item.name}
+                            </span>
+                            <span className="font-semibold text-[#0F172A] tabular-nums">{item.value}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
                 </div>
-                <div className="rounded-[20px] border border-[#1A1F36]/8 bg-white p-6 shadow-[0_12px_32px_rgba(26,31,54,0.07)]">
-                  <h3 className="text-sm font-black uppercase tracking-widest text-[#1A1F36]">Consultation Status</h3>
-                  <div className="mt-4 h-64">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        <Pie data={consultationStatusData.length ? consultationStatusData : [{ name: 'No Data', value: 1, color: '#D8E6DE' }]} dataKey="value" nameKey="name" outerRadius={88}>
-                          {(consultationStatusData.length ? consultationStatusData : [{ name: 'No Data', value: 1, color: '#D8E6DE' }]).map(item => <Cell key={item.name} fill={item.color} />)}
-                        </Pie>
-                        <Tooltip />
-                      </PieChart>
-                    </ResponsiveContainer>
-                  </div>
+
+                <div className="rounded-[14px] border border-[#E2E8F0] bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+                  <h3 className="text-sm font-semibold text-[#0F172A]">Consultation Status</h3>
+                  <p className="text-xs text-[#64748B]">Outcome distribution across all bookings</p>
+                  {consultationStatusData.length === 0 ? (
+                    <div className="mt-6 flex h-56 items-center justify-center text-xs font-medium text-[#64748B]">
+                      No consultations recorded yet.
+                    </div>
+                  ) : (
+                    <>
+                      <div className="mt-3 h-48">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <PieChart>
+                            <Pie data={consultationStatusData} dataKey="value" nameKey="name" innerRadius={48} outerRadius={76} paddingAngle={3}>
+                              {consultationStatusData.map(item => <Cell key={item.name} fill={item.color} />)}
+                            </Pie>
+                            <Tooltip contentStyle={{ borderRadius: 10, border: '1px solid #E2E8F0', fontSize: 12 }} />
+                          </PieChart>
+                        </ResponsiveContainer>
+                      </div>
+                      <div className="mt-2 space-y-1.5 border-t border-[#F1F5F9] pt-3">
+                        {consultationStatusData.map(item => (
+                          <div key={item.name} className="flex items-center justify-between text-xs">
+                            <span className="flex items-center gap-2 text-[#475569] font-medium">
+                              <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
+                              {item.name}
+                            </span>
+                            <span className="font-semibold text-[#0F172A] tabular-nums">{item.value}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
 
-              <div className="rounded-[20px] border border-[#1A1F36]/8 bg-white p-6 shadow-[0_12px_32px_rgba(26,31,54,0.07)]">
-                <h3 className="text-sm font-black uppercase tracking-widest text-[#1A1F36]">Doctor Workload</h3>
-                <div className="mt-4 h-64">
+              <div className="rounded-[14px] border border-[#E2E8F0] bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+                <div className="flex items-baseline justify-between gap-4">
+                  <div>
+                    <h3 className="text-sm font-semibold text-[#0F172A]">Doctor Workload</h3>
+                    <p className="text-xs text-[#64748B]">Consultations handled per physician</p>
+                  </div>
+                  <span className="text-xs font-semibold text-[#64748B] tabular-nums">
+                    Top {doctorWorkloadData.length} providers
+                  </span>
+                </div>
+                {doctorWorkloadData.length === 0 ? (
+                  <div className="mt-4 flex h-64 items-center justify-center rounded-[10px] bg-[#F8FAFC] text-xs font-medium text-[#64748B]">
+                    No assigned doctor consultations recorded yet.
+                  </div>
+                ) : (
+                  <div className="mt-4 h-64">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={doctorWorkloadData} layout="vertical" margin={{ top: 4, right: 20, left: 12, bottom: 4 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" horizontal={false} />
+                        <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11, fill: '#64748B' }} axisLine={false} tickLine={false} />
+                        <YAxis type="category" dataKey="name" width={128} tick={{ fontSize: 11, fill: '#334155', fontWeight: 500 }} axisLine={false} tickLine={false} />
+                        <Tooltip contentStyle={{ borderRadius: 10, border: '1px solid #E2E8F0', fontSize: 12 }} />
+                        <Bar dataKey="consultations" name="Consultations" fill="#0D9488" radius={[0, 6, 6, 0]} maxBarSize={22} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-[14px] border border-[#E2E8F0] bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+                <div className="flex items-baseline justify-between gap-4">
+                  <div>
+                    <h3 className="text-sm font-semibold text-[#0F172A]">Patient Growth</h3>
+                    <p className="text-xs text-[#64748B]">Cumulative 30-day onboarding curve</p>
+                  </div>
+                  <span className="text-lg font-bold text-[#0F172A] tabular-nums">
+                    {displayTotalPatients} patients
+                  </span>
+                </div>
+                <div className="mt-4 h-68">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={doctorWorkloadData} layout="vertical" margin={{ left: 24 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E8E1DA" />
-                      <XAxis type="number" tick={{ fontSize: 11, fill: '#8896A4' }} />
-                      <YAxis type="category" dataKey="name" width={110} tick={{ fontSize: 11, fill: '#40516A' }} />
-                      <Tooltip />
-                      <Bar dataKey="consultations" fill="#5C7A6B" radius={[0, 8, 8, 0]} />
-                    </BarChart>
+                    <AreaChart data={patientGrowthData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                      <defs>
+                        <linearGradient id="growthAreaFill" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#0284C7" stopOpacity={0.18} />
+                          <stop offset="95%" stopColor="#0284C7" stopOpacity={0} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" vertical={false} />
+                      <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#64748B' }} minTickGap={18} axisLine={false} tickLine={false} />
+                      <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#64748B' }} axisLine={false} tickLine={false} width={36} />
+                      <Tooltip contentStyle={{ borderRadius: 10, border: '1px solid #E2E8F0', fontSize: 12 }} />
+                      <Area type="monotone" dataKey="patients" name="Total Patients" stroke="#0284C7" strokeWidth={2.5} fill="url(#growthAreaFill)" dot={false} />
+                    </AreaChart>
                   </ResponsiveContainer>
                 </div>
               </div>
 
-              <div className="rounded-[20px] border border-[#1A1F36]/8 bg-white p-6 shadow-[0_12px_32px_rgba(26,31,54,0.07)]">
-                <h3 className="text-sm font-black uppercase tracking-widest text-[#1A1F36]">Patient Growth</h3>
-                <div className="mt-4 h-72">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={patientGrowthData}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E8E1DA" />
-                      <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#8896A4' }} minTickGap={18} />
-                      <YAxis tick={{ fontSize: 11, fill: '#8896A4' }} />
-                      <Tooltip />
-                      <Line type="monotone" dataKey="patients" stroke="#5C7A6B" strokeWidth={3} dot={false} />
-                    </LineChart>
-                  </ResponsiveContainer>
+              <div className="rounded-[14px] border border-[#E2E8F0] bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+                <div className="flex items-baseline justify-between gap-4">
+                  <div>
+                    <h3 className="text-sm font-semibold text-[#0F172A]">Revenue vs Provider Credits</h3>
+                    <p className="text-xs text-[#64748B]">14-day gross collections vs consultation credits</p>
+                  </div>
+                  <div className="flex items-center gap-3 text-xs font-medium text-[#475569]">
+                    <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#C4622D]" />Revenue</span>
+                    <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#0F172A]" />Payouts</span>
+                  </div>
                 </div>
-              </div>
-
-              <div className="rounded-[20px] border border-[#1A1F36]/8 bg-white p-6 shadow-[0_12px_32px_rgba(26,31,54,0.07)]">
-                <h3 className="text-sm font-black uppercase tracking-widest text-[#1A1F36]">Revenue vs Doctor Payout</h3>
-                <div className="mt-4 h-72">
+                <div className="mt-4 h-68">
                   <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={revenueVsPayoutData}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E8E1DA" />
-                      <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#8896A4' }} />
-                      <YAxis tick={{ fontSize: 11, fill: '#8896A4' }} />
-                      <Tooltip />
-                      <Area type="monotone" dataKey="revenue" stackId="1" stroke="#C4622D" fill="#C4622D" fillOpacity={0.25} />
-                      <Area type="monotone" dataKey="payouts" stackId="2" stroke="#1A1F36" fill="#1A1F36" fillOpacity={0.18} />
+                    <AreaChart data={revenueVsPayoutData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" vertical={false} />
+                      <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#64748B' }} axisLine={false} tickLine={false} />
+                      <YAxis tick={{ fontSize: 11, fill: '#64748B' }} axisLine={false} tickLine={false} width={48} />
+                      <Tooltip
+                        contentStyle={{ borderRadius: 10, border: '1px solid #E2E8F0', fontSize: 12 }}
+                        formatter={(value: any, name: any) => [`₹${Number(value || 0).toLocaleString('en-IN')}`, name === 'revenue' ? 'Revenue' : 'Payouts']}
+                      />
+                      <Area type="monotone" dataKey="revenue" stackId="1" stroke="#C4622D" fill="#C4622D" fillOpacity={0.2} strokeWidth={2} />
+                      <Area type="monotone" dataKey="payouts" stackId="2" stroke="#0F172A" fill="#0F172A" fillOpacity={0.14} strokeWidth={2} />
                     </AreaChart>
                   </ResponsiveContainer>
                 </div>
               </div>
             </div>
 
-            <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-3">
-              <div className="rounded-[20px] border border-[#1A1F36]/8 bg-white p-6 shadow-[0_12px_32px_rgba(26,31,54,0.07)]">
-                <h3 className="text-sm font-black uppercase tracking-widest text-[#1A1F36]">Consultation Pipeline</h3>
-                <div className="mt-5 space-y-3 text-sm font-bold text-[#40516A]">
-                  <p className="flex justify-between"><span>Pending</span><span>{pendingConsultations}</span></p>
-                  <p className="flex justify-between"><span>Active Calls</span><span>{activeVideoCalls}</span></p>
-                  <p className="flex justify-between"><span>Completed</span><span>{completedConsultations}</span></p>
+            <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-3">
+              <div className="rounded-[14px] border border-[#E2E8F0] bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+                <h3 className="text-sm font-semibold text-[#0F172A]">Consultation Pipeline</h3>
+                <div className="mt-4 divide-y divide-[#F1F5F9] text-sm">
+                  <p className="flex justify-between py-2.5"><span className="text-[#475569]">Pending</span><span className="font-semibold text-[#0F172A] tabular-nums">{pendingConsultations}</span></p>
+                  <p className="flex justify-between py-2.5"><span className="text-[#475569]">Active Calls</span><span className="font-semibold text-[#0F172A] tabular-nums">{activeVideoCalls}</span></p>
+                  <p className="flex justify-between py-2.5"><span className="text-[#475569]">Completed</span><span className="font-semibold text-[#0F172A] tabular-nums">{completedConsultations}</span></p>
                 </div>
               </div>
-              <div className="rounded-[20px] border border-[#1A1F36]/8 bg-white p-6 shadow-[0_12px_32px_rgba(26,31,54,0.07)]">
-                <h3 className="text-sm font-black uppercase tracking-widest text-[#1A1F36]">Program Mix</h3>
-                <div className="mt-5 grid grid-cols-2 gap-3">
-                  <div className="rounded-2xl bg-[#00A884]/10 p-4 text-[#00A884]"><p className="text-xs font-black uppercase">Multi-Cycle</p><p className="text-2xl font-black">{goldMembers}</p></div>
-                  <div className="rounded-2xl bg-[#1A1F36]/8 p-4 text-[#1A1F36]"><p className="text-xs font-black uppercase">Starter</p><p className="text-2xl font-black">{silverMembers}</p></div>
+              <div className="rounded-[14px] border border-[#E2E8F0] bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+                <h3 className="text-sm font-semibold text-[#0F172A]">Program Mix</h3>
+                <div className="mt-4 divide-y divide-[#F1F5F9] text-sm">
+                  {membershipDistributionData.slice(0, 3).map((item) => (
+                    <p key={item.name} className="flex justify-between py-2.5">
+                      <span className="text-[#475569]">{item.name}</span>
+                      <span className="font-semibold text-[#0F172A] tabular-nums">{item.value}</span>
+                    </p>
+                  ))}
+                  {membershipDistributionData.length === 0 && (
+                    <p className="py-2.5 text-xs text-[#64748B]">No active program selections yet.</p>
+                  )}
                 </div>
               </div>
-              <div className="rounded-[20px] border border-[#1A1F36]/8 bg-white p-6 shadow-[0_12px_32px_rgba(26,31,54,0.07)]">
-                <h3 className="text-sm font-black uppercase tracking-widest text-[#1A1F36]">Financial Snapshot</h3>
-                <div className="mt-5 space-y-3 text-sm font-bold text-[#40516A]">
-                  <p className="flex justify-between"><span>Monthly Revenue</span><span>₹{Number(monthlyRevenue ?? 0).toLocaleString('en-IN')}</span></p>
-                  <p className="flex justify-between"><span>Platform Earnings</span><span>₹{Number(platformEarnings ?? 0).toLocaleString('en-IN')}</span></p>
-                  <p className="flex justify-between"><span>Pending Payouts</span><span>₹{Number(pendingPayouts ?? 0).toLocaleString('en-IN')}</span></p>
+              <div className="rounded-[14px] border border-[#E2E8F0] bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+                <h3 className="text-sm font-semibold text-[#0F172A]">Financial Snapshot</h3>
+                <div className="mt-4 divide-y divide-[#F1F5F9] text-sm">
+                  <p className="flex justify-between py-2.5"><span className="text-[#475569]">Monthly Revenue</span><span className="font-semibold text-[#0F172A] tabular-nums">₹{Number(monthlyRevenue ?? 0).toLocaleString('en-IN')}</span></p>
+                  <p className="flex justify-between py-2.5"><span className="text-[#475569]">Platform Earnings</span><span className="font-semibold text-[#0D9488] tabular-nums">₹{Number(platformEarnings ?? 0).toLocaleString('en-IN')}</span></p>
+                  <p className="flex justify-between py-2.5"><span className="text-[#475569]">Pending Payouts</span><span className="font-semibold text-[#C4622D] tabular-nums">₹{Number(pendingPayouts ?? 0).toLocaleString('en-IN')}</span></p>
                 </div>
               </div>
             </div>

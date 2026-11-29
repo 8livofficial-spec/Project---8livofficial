@@ -71,7 +71,7 @@ export async function GET(request: Request) {
           .select('id', { count: 'exact', head: true }),
         supabaseAdmin
           .from('doctor_profiles')
-          .select('id, last_seen_at')
+          .select('id, full_name, last_seen_at')
           .limit(1000)
       ]),
       // 3. Consultations
@@ -85,7 +85,7 @@ export async function GET(request: Request) {
         .from('payment_transactions')
         .select('id, amount, status, payment_type, membership_tier, created_at')
         .order('created_at', { ascending: false })
-        .limit(100),
+        .limit(1000),
       // 5. Payouts
       supabaseAdmin
         .from('provider_payouts')
@@ -228,6 +228,112 @@ export async function GET(request: Request) {
       .sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime())
       .slice(0, 12)
 
+    const formatDayKeyIST = (dateInput: string | Date) =>
+      new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(dateInput))
+
+    const formatShortDay = (dateKey: string) =>
+      new Date(`${dateKey}T12:00:00+05:30`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })
+
+    const last14Days = Array.from({ length: 14 }, (_, index) => {
+      const date = new Date()
+      date.setDate(date.getDate() - (13 - index))
+      return formatDayKeyIST(date)
+    })
+
+    const last30Days = Array.from({ length: 30 }, (_, index) => {
+      const date = new Date()
+      date.setDate(date.getDate() - (29 - index))
+      return formatDayKeyIST(date)
+    })
+
+    const successfulPayments = payments.filter((p: any) =>
+      ['success', 'paid'].includes(String(p.status || '').toLowerCase()) && p.created_at
+    )
+
+    const revenueOverview = last14Days.map((day) => ({
+      day: formatShortDay(day),
+      dateKey: day,
+      revenue: successfulPayments
+        .filter((p: any) => formatDayKeyIST(p.created_at) === day)
+        .reduce((sum: number, p: any) => sum + Number(p.amount || 0), 0),
+    }))
+
+    const dailyConsultations = last14Days.map((day) => ({
+      day: formatShortDay(day),
+      dateKey: day,
+      consultations: consultations.filter((c: any) => {
+        const key = c.booking_date || (c.created_at ? formatDayKeyIST(c.created_at) : '')
+        return key === day
+      }).length,
+    }))
+
+    const tierCounts = {
+      pack90: 0,
+      plan5m: 0,
+      plan3m: 0,
+      plan1m: 0,
+      none: 0,
+    }
+    for (const a of assessments) {
+      const tier = String(a.membership_tier || '').toLowerCase()
+      if (/90-day|guided wellness/.test(tier)) tierCounts.pack90 += 1
+      else if (/5\s*-?\s*month|transformation/.test(tier)) tierCounts.plan5m += 1
+      else if (/3\s*-?\s*month|metabolic reset/.test(tier)) tierCounts.plan3m += 1
+      else if (/1\s*-?\s*month|introduction/.test(tier)) tierCounts.plan1m += 1
+      else tierCounts.none += 1
+    }
+
+    const membershipDistribution = [
+      { name: '90-Day Coaching Pack', value: tierCounts.pack90, color: '#0D9488' },
+      { name: '3-Month Metabolic Reset', value: tierCounts.plan3m, color: '#0F172A' },
+      { name: '5-Month Transformation', value: tierCounts.plan5m, color: '#C4622D' },
+      { name: '1-Month Introduction', value: tierCounts.plan1m, color: '#0284C7' },
+      { name: 'Not Selected', value: tierCounts.none, color: '#CBD5E1' },
+    ].filter((item) => item.value > 0)
+
+    const consultationStatus = [
+      { name: 'Completed', value: completedConsultations, color: '#0D9488' },
+      { name: 'Pending / Scheduled', value: pendingConsultations, color: '#D97706' },
+      { name: 'Missed', value: missedConsultations, color: '#DC2626' },
+      { name: 'Cancelled', value: cancelledConsultations, color: '#94A3B8' },
+    ].filter((item) => item.value > 0)
+
+    const doctorWorkloadMap = new Map<string, number>()
+    for (const c of consultations) {
+      if (!c.doctor_id) continue
+      doctorWorkloadMap.set(c.doctor_id, (doctorWorkloadMap.get(c.doctor_id) || 0) + 1)
+    }
+    const allDoctorNames = new Map<string, string>(
+      doctorProfiles.map((d: any) => [d.id, d.full_name || `Dr. ${String(d.id).slice(0, 6)}`])
+    )
+    const doctorWorkload = Array.from(
+      new Set([...doctorProfiles.map((d: any) => d.id), ...doctorWorkloadMap.keys()])
+    )
+      .map((docId) => ({
+        name: allDoctorNames.get(docId) || doctorMap.get(docId) || `Dr. ${String(docId).slice(0, 6)}`,
+        consultations: doctorWorkloadMap.get(docId) || 0,
+      }))
+      .filter((d) => d.consultations > 0)
+      .sort((a, b) => b.consultations - a.consultations)
+      .slice(0, 8)
+
+    const patientGrowth = last30Days.map((day) => ({
+      day: formatShortDay(day),
+      patients: assessments.filter(
+        (a: any) => a.created_at && formatDayKeyIST(a.created_at) <= day
+      ).length,
+    }))
+
+    const revenueVsPayout = last14Days.map((day) => ({
+      day: formatShortDay(day),
+      revenue: successfulPayments
+        .filter((p: any) => formatDayKeyIST(p.created_at) === day)
+        .reduce((sum: number, p: any) => sum + Number(p.amount || 0), 0),
+      payouts: ledger
+        .filter((tx: any) => tx.created_at && formatDayKeyIST(tx.created_at) === day)
+        .reduce((sum: number, tx: any) => sum + Number(tx.amount || 0), 0),
+    }))
+
     return {
       summary: {
         totalPatients: totalPatientsCount || assessments.length,
@@ -246,6 +352,15 @@ export async function GET(request: Request) {
         pendingPayouts,
         goldMembers,
         silverMembers
+      },
+      charts: {
+        revenueOverview,
+        dailyConsultations,
+        membershipDistribution,
+        consultationStatus,
+        doctorWorkload,
+        patientGrowth,
+        revenueVsPayout,
       },
       recentActivities
     }
