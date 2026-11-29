@@ -165,7 +165,7 @@ export async function GET(request: Request) {
 }
 
 import { APP_CONFIG } from '@/lib/appConfig'
-import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/authSecurity'
+import { checkRateLimitAsync, getClientIp, rateLimitResponse } from '@/lib/authSecurity'
 
 export async function POST(request: Request) {
   try {
@@ -184,7 +184,7 @@ export async function POST(request: Request) {
 
     // Rate Limiting
     const ip = getClientIp(request)
-    const rate = checkRateLimit(`booking:${ip}:${patientId}`, APP_CONFIG.rateLimits.booking)
+    const rate = await checkRateLimitAsync(`booking:${ip}:${patientId}`, APP_CONFIG.rateLimits.booking)
     if (!rate.allowed) {
       return rateLimitResponse(rate.retryAfter || 60, rate.message)
     }

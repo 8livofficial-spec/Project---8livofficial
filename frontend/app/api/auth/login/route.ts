@@ -3,7 +3,7 @@ import { APP_CONFIG } from '@/lib/appConfig'
 
 export const dynamic = 'force-dynamic'
 import {
-  checkRateLimit,
+  checkRateLimitAsync,
   createSupabasePasswordClient,
   getClientIp,
   getUserRole,
@@ -26,7 +26,7 @@ export async function POST(request: Request) {
     email = normalizeEmail(body.email)
     const password = String(body.password || '')
 
-    const rate = checkRateLimit(`login:${ip}:${email}`, APP_CONFIG.rateLimits.login)
+    const rate = await checkRateLimitAsync(`login:${ip}:${email}`, APP_CONFIG.rateLimits.login)
     if (!rate.allowed) return rateLimitResponse(rate.retryAfter || 60, rate.message)
     if (!isValidEmail(email) || !password) {
       return NextResponse.json({ error: 'Enter a valid email and password.' }, { status: 400 })

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabaseServer'
 import { getAuthenticatedProvider, assignmentColumnForRole, trainerFallbackColumnForRole } from '@/lib/providerServer'
 import { APP_CONFIG } from '@/lib/appConfig'
-import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/authSecurity'
+import { checkRateLimitAsync, getClientIp, rateLimitResponse } from '@/lib/authSecurity'
 
 export async function POST(request: Request) {
   const ip = getClientIp(request)
@@ -18,7 +18,7 @@ export async function POST(request: Request) {
     const providerRole = authResult.role
 
     // Rate Limiting
-    const rate = checkRateLimit(`uploads:${ip}:${providerId}`, APP_CONFIG.rateLimits.uploads)
+    const rate = await checkRateLimitAsync(`uploads:${ip}:${providerId}`, APP_CONFIG.rateLimits.uploads)
     if (!rate.allowed) {
       return rateLimitResponse(rate.retryAfter || 60, rate.message)
     }

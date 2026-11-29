@@ -6,7 +6,7 @@ import { updatePatientJourneyState } from '@/lib/patientJourneyServer'
 import { assignMembershipCareTeam } from '@/lib/smartAssignmentEngine'
 import { assertPatientOrAssignedProvider } from '@/lib/apiSecurity'
 import { APP_CONFIG } from '@/lib/appConfig'
-import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/authSecurity'
+import { checkRateLimitAsync, getClientIp, rateLimitResponse } from '@/lib/authSecurity'
 import { activateSubscriptionForPatient, getAuthoritativeSubscriptionPricing } from '@/lib/subscriptionService'
 import { findRazorpayTransaction, verifyRazorpayPaymentSignature } from '@/lib/payments/razorpayServer'
 import { invalidatePatientApiDashboardCache } from '@/lib/patientDashboardCache'
@@ -39,7 +39,7 @@ export async function POST(request: Request) {
     }
 
     // 1. Rate Limiting
-    const rate = checkRateLimit(`payment_verify:${ip}:${patientId || orderId}`, APP_CONFIG.rateLimits.paymentVerify)
+    const rate = await checkRateLimitAsync(`payment_verify:${ip}:${patientId || orderId}`, APP_CONFIG.rateLimits.paymentVerify)
     if (!rate.allowed) {
       return rateLimitResponse(rate.retryAfter || 60, rate.message)
     }

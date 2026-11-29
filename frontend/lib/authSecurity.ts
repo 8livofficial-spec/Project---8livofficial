@@ -70,8 +70,23 @@ export function getClientIp(request: Request) {
 
 import { NextResponse } from 'next/server'
 
+const MAX_MEMORY_RATE_LIMIT_KEYS = 5000
+
 export function checkRateLimit(key: string, options: { limit: number; windowMs: number; lockMs?: number }) {
   const now = Date.now()
+  if (rateLimits.size > MAX_MEMORY_RATE_LIMIT_KEYS) {
+    for (const [k, entry] of rateLimits.entries()) {
+      if (entry.resetAt <= now && (!entry.lockedUntil || entry.lockedUntil <= now)) {
+        rateLimits.delete(k)
+      }
+      if (rateLimits.size <= MAX_MEMORY_RATE_LIMIT_KEYS * 0.8) break
+    }
+    if (rateLimits.size > MAX_MEMORY_RATE_LIMIT_KEYS) {
+      const oldestKey = rateLimits.keys().next().value
+      if (oldestKey) rateLimits.delete(oldestKey)
+    }
+  }
+
   const existing = rateLimits.get(key)
   if (existing?.lockedUntil && existing.lockedUntil > now) {
     const seconds = Math.ceil((existing.lockedUntil - now) / 1000)
@@ -94,6 +109,84 @@ export function checkRateLimit(key: string, options: { limit: number; windowMs: 
 
   rateLimits.set(key, existing)
   return { allowed: true }
+}
+
+/**
+ * Distributed rate limiter: uses Upstash Redis REST if configured,
+ * otherwise Supabase Postgres RPC (`check_rate_limit`), with bounded in-memory fallback.
+ */
+export async function checkRateLimitAsync(
+  key: string,
+  options: { limit: number; windowMs: number; lockMs?: number }
+): Promise<{ allowed: boolean; message?: string; retryAfter?: number }> {
+  const upstashUrl = process.env.UPSTASH_REDIS_REST_URL
+  const upstashToken = process.env.UPSTASH_REDIS_REST_TOKEN
+
+  if (upstashUrl && upstashToken) {
+    try {
+      const redisKey = `rl:${key}`
+      const ttlMs = options.lockMs || options.windowMs
+      const res = await fetch(`${upstashUrl.replace(/\/+$/, '')}/pipeline`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${upstashToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify([
+          ['INCR', redisKey],
+          ['PTTL', redisKey],
+        ]),
+      })
+      if (res.ok) {
+        const data = (await res.json()) as Array<{ result?: number }>
+        const count = Number(data?.[0]?.result || 1)
+        const pttl = Number(data?.[1]?.result ?? -1)
+        if (pttl < 0) {
+          await fetch(`${upstashUrl.replace(/\/+$/, '')}/pexpire/${encodeURIComponent(redisKey)}/${options.windowMs}`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${upstashToken}` },
+          })
+        }
+        if (count > options.limit) {
+          const retryAfter = Math.max(1, Math.ceil((pttl > 0 ? pttl : ttlMs) / 1000))
+          return {
+            allowed: false,
+            message: `Too many attempts. Try again in ${retryAfter} seconds.`,
+            retryAfter,
+          }
+        }
+        return { allowed: true }
+      }
+    } catch {
+      // Fall through to Postgres/in-memory
+    }
+  }
+
+  try {
+    const { data, error } = await supabaseAdmin.rpc('check_rate_limit', {
+      p_key: key,
+      p_limit: options.limit,
+      p_window_ms: options.windowMs,
+      p_lock_ms: options.lockMs || options.windowMs,
+    })
+
+    if (!error && Array.isArray(data) && data[0]) {
+      const row = data[0] as { allowed: boolean; retry_after: number }
+      if (!row.allowed) {
+        const retryAfter = Number(row.retry_after || 60)
+        return {
+          allowed: false,
+          message: `Too many attempts. Try again in ${retryAfter} seconds.`,
+          retryAfter,
+        }
+      }
+      return { allowed: true }
+    }
+  } catch {
+    // Graceful fallback if rate_limits migration hasn't been applied yet
+  }
+
+  return checkRateLimit(key, options)
 }
 
 export function rateLimitResponse(retryAfterSeconds: number, message?: string) {

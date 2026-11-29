@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { WhatsAppOtpService, OtpPurpose } from '@/lib/whatsapp/whatsappOtpService'
-import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/authSecurity'
+import { checkRateLimitAsync, getClientIp, rateLimitResponse } from '@/lib/authSecurity'
 
 export async function POST(request: Request) {
   const ip = getClientIp(request)
@@ -16,7 +16,7 @@ export async function POST(request: Request) {
     }
 
     // Rate limiting: Max 5 requests per 10 minutes per IP/Phone
-    const rate = checkRateLimit(`wa_otp_send:${ip}:${phoneNumber}`, {
+    const rate = await checkRateLimitAsync(`wa_otp_send:${ip}:${phoneNumber}`, {
       limit: 5,
       windowMs: 10 * 60 * 1000,
       lockMs: 15 * 60 * 1000,

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabaseServer'
 import { getAuthenticatedPatient } from '@/lib/appointmentAvailability'
 import { getAuthenticatedProvider } from '@/lib/providerServer'
-import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/authSecurity'
+import { checkRateLimitAsync, getClientIp, rateLimitResponse } from '@/lib/authSecurity'
 import { APP_CONFIG } from '@/lib/appConfig'
 
 export async function GET(request: Request) {
@@ -50,7 +50,7 @@ export async function GET(request: Request) {
     }
 
     // Rate Limiting
-    const rate = checkRateLimit(`download:${ip}:${userId}`, APP_CONFIG.rateLimits.uploads)
+    const rate = await checkRateLimitAsync(`download:${ip}:${userId}`, APP_CONFIG.rateLimits.uploads)
     if (!rate.allowed) {
       return rateLimitResponse(rate.retryAfter || 60, rate.message)
     }

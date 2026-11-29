@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getAuthenticatedPatient } from '@/lib/appointmentAvailability'
 import { APP_CONFIG } from '@/lib/appConfig'
-import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/authSecurity'
+import { checkRateLimitAsync, getClientIp, rateLimitResponse } from '@/lib/authSecurity'
 import { getAuthoritativeSubscriptionPricing } from '@/lib/subscriptionService'
 import { supabaseAdmin } from '@/lib/supabaseServer'
 import { getMembershipValidity } from '@/lib/membershipServer'
@@ -28,7 +28,7 @@ export async function POST(request: Request) {
     }
 
     const rateKey = isPatientAuth ? `razorpay_order:${ip}:${patient.user.id}` : `razorpay_order:${ip}`
-    const rate = checkRateLimit(rateKey, APP_CONFIG.rateLimits.booking)
+    const rate = await checkRateLimitAsync(rateKey, APP_CONFIG.rateLimits.booking)
     if (!rate.allowed) return rateLimitResponse(rate.retryAfter || 60, rate.message)
 
     if (paymentType === 'consultation' && isPatientAuth) {

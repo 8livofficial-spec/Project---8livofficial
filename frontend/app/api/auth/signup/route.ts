@@ -5,7 +5,7 @@ import { updatePatientJourneyState } from '@/lib/patientJourneyServer'
 import { APP_CONFIG } from '@/lib/appConfig'
 import { normalizePhoneNumber } from '@/lib/phone'
 import {
-  checkRateLimit,
+  checkRateLimitAsync,
   createToken,
   getClientIp,
   getOrigin,
@@ -41,7 +41,7 @@ export async function POST(request: Request) {
       }, { status: 400 })
     }
 
-    const rate = checkRateLimit(`signup:${ip}:${email}`, APP_CONFIG.rateLimits.signup)
+    const rate = await checkRateLimitAsync(`signup:${ip}:${email}`, APP_CONFIG.rateLimits.signup)
     if (!rate.allowed) return rateLimitResponse(rate.retryAfter || 60, rate.message)
     if (!isValidEmail(email)) return NextResponse.json({ error: 'Enter a valid email address.' }, { status: 400 })
     const passwordError = validatePasswordStrength(password)

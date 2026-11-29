@@ -1,7 +1,7 @@
 import { createHash } from 'crypto'
 import { supabaseAdmin } from '@/lib/supabaseServer'
 import { EmailService } from '@/lib/emailService'
-import { checkRateLimit, createToken, getClientIp, getOrigin, hashToken, normalizeEmail, validatePasswordStrength } from '@/lib/authSecurity'
+import { checkRateLimitAsync, createToken, getClientIp, getOrigin, hashToken, normalizeEmail, validatePasswordStrength } from '@/lib/authSecurity'
 import { ProviderPlatformError } from './errors'
 import { writeProviderAudit } from './audit'
 import { encryptSensitiveValue, last4 } from './crypto'
@@ -303,7 +303,7 @@ export const ProviderInvitationService = {
 export const ProviderActivationService = {
   async verifyToken(input: unknown, request: Request) {
     const token = String((input as { token?: unknown })?.token || '')
-    const limit = checkRateLimit(`provider-activation:${getClientIp(request)}:${hashToken(token).slice(0, 16)}`, {
+    const limit = await checkRateLimitAsync(`provider-activation:${getClientIp(request)}:${hashToken(token).slice(0, 16)}`, {
       limit: 8,
       windowMs: 15 * 60 * 1000,
       lockMs: 30 * 60 * 1000,

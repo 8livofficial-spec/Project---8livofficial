@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { getAuthenticatedPatient } from '@/lib/appointmentAvailability'
 import { supabaseAdmin } from '@/lib/supabaseServer'
 import { APP_CONFIG } from '@/lib/appConfig'
-import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/authSecurity'
+import { checkRateLimitAsync, getClientIp, rateLimitResponse } from '@/lib/authSecurity'
 
 type RouteContext = { params: Promise<{ bookingId: string }> }
 
@@ -81,7 +81,7 @@ export async function POST(request: Request, context: RouteContext) {
 
     // Rate Limiting
     const ip = getClientIp(request)
-    const rate = checkRateLimit(`rating:${ip}:${patient.user.id}`, APP_CONFIG.rateLimits.ratings)
+    const rate = await checkRateLimitAsync(`rating:${ip}:${patient.user.id}`, APP_CONFIG.rateLimits.ratings)
     if (!rate.allowed) {
       return rateLimitResponse(rate.retryAfter || 60, rate.message)
     }

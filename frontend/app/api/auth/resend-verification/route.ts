@@ -3,7 +3,7 @@ import { EmailService } from '@/lib/emailService'
 import { supabaseAdmin } from '@/lib/supabaseServer'
 import { APP_CONFIG } from '@/lib/appConfig'
 import {
-  checkRateLimit,
+  checkRateLimitAsync,
   createToken,
   findUserByEmail,
   getClientIp,
@@ -22,7 +22,7 @@ export async function POST(request: Request) {
   try {
     const { email: rawEmail } = await request.json()
     const email = normalizeEmail(rawEmail)
-    const rate = checkRateLimit(`resend-verification:${ip}:${email}`, APP_CONFIG.rateLimits.forgotPassword)
+    const rate = await checkRateLimitAsync(`resend-verification:${ip}:${email}`, APP_CONFIG.rateLimits.forgotPassword)
     if (!rate.allowed) return rateLimitResponse(rate.retryAfter || 60, rate.message)
     if (!isValidEmail(email)) return NextResponse.json({ message: genericMessage })
 

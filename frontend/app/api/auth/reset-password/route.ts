@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabaseServer'
 import { APP_CONFIG } from '@/lib/appConfig'
 import {
-  checkRateLimit,
+  checkRateLimitAsync,
   getClientIp,
   hashToken,
   validatePasswordStrength,
@@ -21,7 +21,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Missing reset token or password.' }, { status: 400 })
     }
 
-    const rate = checkRateLimit(`reset-password:${ip}`, APP_CONFIG.rateLimits.forgotPassword)
+    const rate = await checkRateLimitAsync(`reset-password:${ip}`, APP_CONFIG.rateLimits.forgotPassword)
     if (!rate.allowed) return rateLimitResponse(rate.retryAfter || 60, rate.message)
 
     const passwordError = validatePasswordStrength(newPassword)

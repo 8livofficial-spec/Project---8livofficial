@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabaseServer'
 import { getAuthenticatedPatient } from '@/lib/appointmentAvailability'
 import { APP_CONFIG } from '@/lib/appConfig'
-import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/authSecurity'
+import { checkRateLimitAsync, getClientIp, rateLimitResponse } from '@/lib/authSecurity'
 import { bookPatientDoctorAppointment, parsePatientAppointmentType, requestPatientManualDoctorAppointment } from '@/lib/patientAppointmentBooking'
 
 export async function GET(request: Request) {
@@ -74,7 +74,7 @@ export async function POST(request: Request) {
 
     const patientId = authenticatedPatient.user.id
     const ip = getClientIp(request)
-    const rate = checkRateLimit(`patient-appointment-booking:${ip}:${patientId}`, APP_CONFIG.rateLimits.booking)
+    const rate = await checkRateLimitAsync(`patient-appointment-booking:${ip}:${patientId}`, APP_CONFIG.rateLimits.booking)
     if (!rate.allowed) return rateLimitResponse(rate.retryAfter || 60, rate.message)
 
     const body = await request.json()
