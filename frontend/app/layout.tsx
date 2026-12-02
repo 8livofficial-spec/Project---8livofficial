@@ -44,14 +44,8 @@ export const metadata: Metadata = {
   alternates: {
     canonical: "/",
   },
-  appleWebApp: {
-    capable: true,
-    title: siteConfig.applicationName,
-    statusBarStyle: "default",
-  },
   other: {
     "application-name": siteConfig.applicationName,
-    "msapplication-TileColor": "#0A0A0F",
   },
   robots: shouldNoIndexEnvironment()
     ? {

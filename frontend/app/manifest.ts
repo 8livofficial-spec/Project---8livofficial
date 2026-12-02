@@ -8,9 +8,9 @@ export default function manifest(): MetadataRoute.Manifest {
     description: siteConfig.description,
     start_url: '/',
     scope: '/',
-    display: 'standalone',
-    background_color: '#0A0A0F',
-    theme_color: '#0A0A0F',
+    display: 'browser',
+    background_color: '#FFFFFF',
+    theme_color: '#FFFFFF',
     categories: ['health', 'medical', 'fitness'],
     icons: [
       {
