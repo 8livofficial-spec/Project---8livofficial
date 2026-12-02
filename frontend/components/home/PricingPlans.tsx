@@ -90,6 +90,7 @@ const PRICING_PLANS: PlanTier[] = [
 
 export default function PricingPlans() {
   const [plans, setPlans] = useState<PlanTier[]>(PRICING_PLANS)
+  const [coachingPack, setCoachingPack] = useState<any | null>(null)
   // Interactive selection state: whichever plan is selected or hovered turns deep green!
   const [selectedPlanId, setSelectedPlanId] = useState<string>('seed-plan-3m')
   const [hoveredPlanId, setHoveredPlanId] = useState<string | null>(null)
@@ -102,9 +103,17 @@ export default function PricingPlans() {
         if (session?.access_token) {
           headers['Authorization'] = `Bearer ${session.access_token}`
         }
-        const res = await fetch('/api/subscriptions/pricing', { headers })
+        const res = await fetch('/api/subscriptions/pricing?includeIneligiblePack=true', { headers })
         const data = await res.json()
-        const fetched = data.plans || data.tiers || []
+        const allFetched = data.plans || data.tiers || []
+        const activePack = allFetched.find(
+          (p: any) => p.isIneligiblePatientPack || p.id === '90000000-0000-4000-8000-000000000090'
+        ) || null
+        setCoachingPack(activePack)
+
+        const fetched = allFetched.filter(
+          (p: any) => !p.isIneligiblePatientPack && p.id !== '90000000-0000-4000-8000-000000000090'
+        )
         if (Array.isArray(fetched) && fetched.length > 0) {
           const mapped: PlanTier[] = fetched.map((p: any) => {
             const duration = Number(p.durationMonths) || 1
@@ -301,12 +310,13 @@ export default function PricingPlans() {
           })}
         </div>
 
+        {coachingPack && (
         <section className="mt-10 sm:mt-12 max-w-5xl mx-auto rounded-[2rem] border border-emerald-200 bg-white p-6 sm:p-8 lg:p-9 shadow-sm" aria-labelledby="90-day-pack-title">
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-7">
             <div className="max-w-2xl">
               <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#0F766E]"></p>
               <h3 id="90-day-pack-title" className="mt-2 text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
-                90-Day Guided Wellness Pack
+                {coachingPack.name || '90-Day Guided Wellness Pack'}
               </h3>
               <p className="mt-3 text-sm sm:text-base leading-relaxed text-slate-600">
                 If your doctor recommends a coaching-focused path after consultation, you can continue with structured nutrition and fitness support.
@@ -316,7 +326,9 @@ export default function PricingPlans() {
 
             <div className="flex flex-col sm:flex-row lg:flex-col items-start sm:items-center lg:items-end gap-4 lg:min-w-[220px]">
               <div className="sm:mr-auto lg:mr-0 lg:text-right">
-                <p className="text-3xl sm:text-4xl font-extrabold tracking-tight tabular-nums text-slate-900">₹6,200</p>
+                <p className="text-3xl sm:text-4xl font-extrabold tracking-tight tabular-nums text-slate-900">
+                  ₹{Number(coachingPack.finalPrice || 5254).toLocaleString('en-IN')}
+                </p>
                 <p className="mt-1 text-xs font-semibold text-slate-500">90 days · GST included</p>
               </div>
               <Link
@@ -328,6 +340,7 @@ export default function PricingPlans() {
             </div>
           </div>
         </section>
+        )}
 
         {/* ========================================================= */}
         {/* STATUTORY PHARMACY & MEDICINE FULFILLMENT NOTICE           */}

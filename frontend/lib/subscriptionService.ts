@@ -314,7 +314,18 @@ export async function getActiveTreatmentPlans(tenantId = '8liv'): Promise<Treatm
         return true
       })
       const coachingPack = SEED_PLANS.find((plan) => plan.id === '90000000-0000-4000-8000-000000000090')
-      if (coachingPack && !filtered.some((plan) => plan.id === coachingPack.id)) filtered.push(coachingPack)
+      if (coachingPack && !filtered.some((plan) => plan.id === coachingPack.id)) {
+        const { data: existingPackRow } = await supabaseAdmin
+          .from('treatment_plans')
+          .select('id, status')
+          .eq('tenant_id', tenantId)
+          .eq('id', coachingPack.id)
+          .maybeSingle()
+        // Only inject seed 90-day pack if it has never been seeded in DB; respect INACTIVE/ARCHIVED from Admin
+        if (!existingPackRow) {
+          filtered.push(coachingPack)
+        }
+      }
       activePlansCache = { data: filtered, expiresAt: nowMs + 60_000 }
       return filtered
     }
